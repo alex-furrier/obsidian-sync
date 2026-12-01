@@ -285,8 +285,13 @@ class SyncDaemon:
     def _sleep(self, seconds: int) -> None:
         """Sleep in short intervals to allow signal handling."""
         end_time = time.monotonic() + seconds
-        while self._running and time.monotonic() < end_time:
-            time.sleep(min(1.0, end_time - time.monotonic()))
+        while self._running:
+            # Read the clock once per iteration: checking and then re-reading it
+            # can yield a negative duration, which time.sleep() rejects.
+            remaining = end_time - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(1.0, remaining))
 
     def stop(self) -> bool:
         """Stop a running daemon by reading PID from lock file and sending SIGTERM."""

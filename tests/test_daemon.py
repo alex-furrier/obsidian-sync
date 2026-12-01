@@ -231,6 +231,31 @@ class TestSyncCycle:
         assert result.error is not None
 
 
+class TestSleep:
+    def test_deadline_passing_mid_iteration_does_not_sleep_negative(
+        self, daemon: SyncDaemon
+    ) -> None:
+        # Clock reads: start=0 (deadline 60), then 59.9 (0.1s left), then 60.5
+        # (deadline already passed). Re-reading the clock between the loop check
+        # and sleep used to compute -0.5 and crash with ValueError.
+        clock = iter([0.0, 59.9, 60.5, 60.5])
+        slept: list[float] = []
+
+        def fake_sleep(seconds: float) -> None:
+            if seconds < 0:
+                raise ValueError("sleep length must be non-negative")
+            slept.append(seconds)
+
+        daemon._running = True
+        with (
+            patch("obsidian_sync.daemon.time.monotonic", side_effect=lambda: next(clock)),
+            patch("obsidian_sync.daemon.time.sleep", side_effect=fake_sleep),
+        ):
+            daemon._sleep(60)
+
+        assert slept == [pytest.approx(0.1)]
+
+
 class TestRunOnce:
     def test_run_once(self, daemon: SyncDaemon, vault_with_remote: tuple[Path, Path]) -> None:
         local, _bare = vault_with_remote
